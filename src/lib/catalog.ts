@@ -74,16 +74,17 @@ export async function listProducts(q: ProductQuery): Promise<{ items: Product[];
     if (ids === null || ids.length === 0) return { items: [], total: 0 };
     query = query.in("id", ids);
   }
-  if (q.minPrice !== undefined) query = query.gte("effective_price", q.minPrice);
-  if (q.maxPrice !== undefined) query = query.lte("effective_price", q.maxPrice);
+  // shop_price = lowest of price, sale price and any running deal (see the shop_price migration).
+  if (q.minPrice !== undefined) query = query.gte("shop_price", q.minPrice);
+  if (q.maxPrice !== undefined) query = query.lte("shop_price", q.maxPrice);
   if (q.inStock) query = query.gt("stock", 0);
 
   switch (q.sort) {
     case "price-asc":
-      query = query.order("effective_price", { ascending: true });
+      query = query.order("shop_price", { ascending: true });
       break;
     case "price-desc":
-      query = query.order("effective_price", { ascending: false });
+      query = query.order("shop_price", { ascending: false });
       break;
     case "popular":
       query = query.order("sales_count", { ascending: false });

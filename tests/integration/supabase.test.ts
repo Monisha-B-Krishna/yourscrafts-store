@@ -10,6 +10,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { listSavedProducts } from "@/lib/saved";
 
 const url = process.env.NEXT_PUBLIC_SUPABASE_URL ?? "";
+// Placeholders keep the (skipped) suite loadable on a fresh clone with no .env.local.
+const clientUrl = url || "http://supabase.invalid";
 const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? "";
 const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY ?? "";
 const isLocal = /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?\/?$/.test(url);
@@ -26,8 +28,8 @@ const BOUQUET_ID = "20000000-0000-4000-8000-000000000001";
 const DIYAS_ID = "20000000-0000-4000-8000-000000000011";
 
 describe.skipIf(!reachable)("local Supabase", () => {
-  const anon = createClient(url, anonKey, options);
-  const admin = createClient(url, serviceKey, options);
+  const anon = createClient(clientUrl, anonKey || "unset", options);
+  const admin = createClient(clientUrl, serviceKey || "unset", options);
   const userIds: string[] = [];
 
   /** Creates a confirmed test user with a random password and returns a client signed in as them. */
@@ -37,7 +39,7 @@ describe.skipIf(!reachable)("local Supabase", () => {
     const { data, error } = await admin.auth.admin.createUser({ email, password, email_confirm: true });
     if (error) throw error;
     userIds.push(data.user.id);
-    const client = createClient(url, anonKey, options);
+    const client = createClient(clientUrl, anonKey || "unset", options);
     const signIn = await client.auth.signInWithPassword({ email, password });
     if (signIn.error) throw signIn.error;
     return { client, userId: data.user.id };

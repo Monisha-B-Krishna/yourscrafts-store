@@ -7,6 +7,8 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 const url = process.env.NEXT_PUBLIC_SUPABASE_URL ?? "";
+// Placeholders keep the (skipped) suite loadable on a fresh clone with no .env.local.
+const clientUrl = url || "http://supabase.invalid";
 const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? "";
 const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY ?? "";
 const isLocal = /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?\/?$/.test(url);
@@ -19,7 +21,7 @@ const reachable =
 const options = { auth: { persistSession: false, autoRefreshToken: false } };
 
 describe.skipIf(!reachable)("local Supabase: admin panel", () => {
-  const service = createClient(url, serviceKey, options);
+  const service = createClient(clientUrl, serviceKey || "unset", options);
   const users: string[] = [];
   const products: string[] = [];
   let owner: SupabaseClient;
@@ -31,7 +33,7 @@ describe.skipIf(!reachable)("local Supabase: admin panel", () => {
     const { data } = await service.auth.admin.createUser({ email, password: "pass1234word", email_confirm: true, user_metadata: { full_name: `Test ${role}` } });
     users.push(data.user!.id);
     if (role === "admin") await service.from("profiles").update({ role: "admin" }).eq("user_id", data.user!.id);
-    const client = createClient(url, anonKey, options);
+    const client = createClient(clientUrl, anonKey || "unset", options);
     await client.auth.signInWithPassword({ email, password: "pass1234word" });
     return client;
   }
@@ -74,7 +76,7 @@ describe.skipIf(!reachable)("local Supabase: admin panel", () => {
   });
 
   it("keeps every admin function owner-only", async () => {
-    const guest = createClient(url, anonKey, options);
+    const guest = createClient(clientUrl, anonKey || "unset", options);
     for (const client of [customer, guest]) {
       expect((await client.rpc("admin_dashboard")).error).not.toBeNull();
       expect((await client.rpc("admin_customers", {})).error).not.toBeNull();
@@ -134,7 +136,7 @@ describe.skipIf(!reachable)("local Supabase: admin panel", () => {
   it("applies the best live deal to prices (and ignores paused or future ones)", async () => {
     const { data: id } = await owner.rpc("admin_save_product", { p: productPayload({ price: 100000, category_id: categoryId }) });
     products.push(id);
-    const price = async () => (await createClient(url, anonKey, options).from("products").select("deal_price").eq("id", id).single()).data!.deal_price;
+    const price = async () => (await createClient(clientUrl, anonKey || "unset", options).from("products").select("deal_price").eq("id", id).single()).data!.deal_price;
     expect(await price()).toBeNull();
     const now = new Date(Date.now() - 1000).toISOString();
     const deal = (name: string, type: string, value: number, target: Record<string, string | null>, extra: Record<string, unknown> = {}) => ({
@@ -148,6 +150,19 @@ describe.skipIf(!reachable)("local Supabase: admin panel", () => {
     ]);
     expect(error).toBeNull();
     expect(await price()).toBe(75000);
+
+    // The shop's price filter and sort count the deal: ₹1,000 listed, ₹750 to pay.
+    const shop = createClient(clientUrl, anonKey || "unset", options).from("products").select("id, shop_price");
+    expect((await shop.eq("id", id).single()).data!.shop_price).toBe(75000);
+    const under800 = await createClient(clientUrl, anonKey || "unset", options).from("products").select("id").lte("shop_price", 80000).eq("id", id);
+    expect(under800.data).toHaveLength(1);
+    const cheapestFirst = await createClient(clientUrl, anonKey || "unset", options)
+      .from("products")
+      .select("shop_price")
+      .order("shop_price", { ascending: true })
+      .limit(50);
+    const prices = cheapestFirst.data!.map((r) => r.shop_price as number);
+    expect(prices).toEqual([...prices].sort((a, b) => a - b));
   });
 
   it("moves an order through statuses, recording who and when, and can restock on cancel", async () => {
@@ -188,7 +203,7 @@ describe.skipIf(!reachable)("local Supabase: admin panel", () => {
       c: { id: "", name: "Test Edition", slug, description: "", is_active: true, product_ids: [products[0], products[2]] },
     });
     expect(error).toBeNull();
-    const guest = createClient(url, anonKey, options);
+    const guest = createClient(clientUrl, anonKey || "unset", options);
     const { data } = await guest.from("collections").select("items:collection_products (product_id)").eq("id", cid).single();
     expect(data!.items).toHaveLength(2);
     await owner.rpc("admin_save_collection", { c: { id: cid, name: "Test Edition", slug, is_active: false, product_ids: [products[0]] } });

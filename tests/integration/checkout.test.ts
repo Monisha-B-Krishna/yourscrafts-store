@@ -7,6 +7,8 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 const url = process.env.NEXT_PUBLIC_SUPABASE_URL ?? "";
+// Placeholders keep the (skipped) suite loadable on a fresh clone with no .env.local.
+const clientUrl = url || "http://supabase.invalid";
 const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? "";
 const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY ?? "";
 const isLocal = /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?\/?$/.test(url);
@@ -20,7 +22,7 @@ const reachable =
 const options = { auth: { persistSession: false, autoRefreshToken: false } };
 
 describe.skipIf(!reachable)("local Supabase: checkout & payments", () => {
-  const admin = createClient(url, serviceKey, options);
+  const admin = createClient(clientUrl, serviceKey || "unset", options);
   const cleanup: { products: string[]; users: string[]; coupons: string[] } = { products: [], users: [], coupons: [] };
   let plain: string; // a product without options, 5 in stock
   let sized: string; // a print with two sizes
@@ -206,7 +208,7 @@ describe.skipIf(!reachable)("local Supabase: checkout & payments", () => {
       const email = `buyer-${randomUUID()}@example.test`;
       const { data } = await admin.auth.admin.createUser({ email, password: "pass1234word", email_confirm: true });
       cleanup.users.push(data.user!.id);
-      const client = createClient(url, anonKey, options);
+      const client = createClient(clientUrl, anonKey || "unset", options);
       await client.auth.signInWithPassword({ email, password: "pass1234word" });
       return { client, id: data.user!.id };
     }
@@ -221,7 +223,7 @@ describe.skipIf(!reachable)("local Supabase: checkout & payments", () => {
       expect(create.error).not.toBeNull();
       const paid = await asha.client.rpc("mark_order_paid", { p_razorpay_order_id: "order_x", p_razorpay_payment_id: "pay_x" });
       expect(paid.error).not.toBeNull();
-      const guest = createClient(url, anonKey, options);
+      const guest = createClient(clientUrl, anonKey || "unset", options);
       expect((await guest.rpc("mark_order_paid", { p_razorpay_order_id: "order_x", p_razorpay_payment_id: "pay_x" })).error).not.toBeNull();
       const insert = await asha.client.from("orders").insert({ email: "x@y.z", phone: "9876543210", shipping_address: {}, subtotal: 0, total: 0 });
       expect(insert.error).not.toBeNull();
@@ -249,7 +251,7 @@ describe.skipIf(!reachable)("local Supabase: checkout & payments", () => {
 });
 
 describe.skipIf(!reachable)("local Supabase: order emails & tracking", () => {
-  const admin = createClient(url, serviceKey, options);
+  const admin = createClient(clientUrl, serviceKey || "unset", options);
 
   async function paidOrder() {
     const { data: id } = await admin.rpc("create_pending_order", {
@@ -283,14 +285,14 @@ describe.skipIf(!reachable)("local Supabase: order emails & tracking", () => {
   });
 
   it("keeps email claiming server-only", async () => {
-    const guest = createClient(url, anonKey, options);
+    const guest = createClient(clientUrl, anonKey || "unset", options);
     const { id } = await paidOrder();
     expect((await guest.rpc("claim_confirmation_email", { p_order_id: id })).error).not.toBeNull();
     expect((await guest.rpc("release_confirmation_email", { p_order_id: id })).error).not.toBeNull();
   });
 
   it("never shows order details to a guest reading the table directly", async () => {
-    const guest = createClient(url, anonKey, options);
+    const guest = createClient(clientUrl, anonKey || "unset", options);
     const { data } = await guest.from("orders").select("id").limit(5);
     expect(data ?? []).toEqual([]);
     expect(((await guest.from("order_status_history").select("id").limit(5)).data ?? [])).toEqual([]);

@@ -9,6 +9,8 @@ import { listAddresses } from "@/lib/addresses";
 import { listSavedProducts } from "@/lib/saved";
 
 const url = process.env.NEXT_PUBLIC_SUPABASE_URL ?? "";
+// Placeholders keep the (skipped) suite loadable on a fresh clone with no .env.local.
+const clientUrl = url || "http://supabase.invalid";
 const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? "";
 const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY ?? "";
 const isLocal = /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?\/?$/.test(url);
@@ -37,7 +39,7 @@ const address = (overrides: Record<string, unknown> = {}) => ({
 });
 
 describe.skipIf(!reachable)("local Supabase: accounts", () => {
-  const admin = createClient(url, serviceKey, options);
+  const admin = createClient(clientUrl, serviceKey || "unset", options);
   const userIds: string[] = [];
 
   async function signedInClient(metadata: Record<string, unknown> = {}) {
@@ -51,7 +53,7 @@ describe.skipIf(!reachable)("local Supabase: accounts", () => {
     });
     if (error) throw error;
     userIds.push(data.user.id);
-    const client = createClient(url, anonKey, options);
+    const client = createClient(clientUrl, anonKey || "unset", options);
     const signIn = await client.auth.signInWithPassword({ email, password });
     if (signIn.error) throw signIn.error;
     return { client, userId: data.user.id };
@@ -217,7 +219,7 @@ describe.skipIf(!reachable)("local Supabase: accounts", () => {
     });
 
     it("is only for signed-in customers, and only ever touches their own cart", async () => {
-      const guest = createClient(url, anonKey, options);
+      const guest = createClient(clientUrl, anonKey || "unset", options);
       expect((await guest.rpc("sync_cart", { items: [line(BOUQUET_ID, 1)], mode: "merge" })).error).not.toBeNull();
 
       const a = await signedInClient();
